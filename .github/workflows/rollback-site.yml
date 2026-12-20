@@ -1,0 +1,86 @@
+name: Roll back a GitCore Pages site
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: GitCore username
+        required: true
+        type: string
+      repository:
+        description: GitCore repository name
+        required: true
+        type: string
+      commit_sha:
+        description: Earlier Gitcore-Pages commit SHA to restore from
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gitcore-pages-rollback
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out GitCore Pages
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Validate rollback target
+        id: target
+        shell: bash
+        env:
+          USERNAME: ${{ inputs.username }}
+          REPOSITORY: ${{ inputs.repository }}
+          TARGET: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$USERNAME" =~ ^[a-zA-Z0-9-]{3,39}$ ]]
+          [[ "$REPOSITORY" =~ ^[a-zA-Z0-9._-]{1,100}$ ]]
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+          git fetch origin main
+          git cat-file -e "$TARGET^{commit}"
+          git merge-base --is-ancestor "$TARGET" origin/main
+          SITE_PATH="sites/$USERNAME/$REPOSITORY"
+          git cat-file -e "$TARGET:$SITE_PATH/index.html"
+          echo "site_path=$SITE_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the selected site's files
+        shell: bash
+        env:
+          TARGET: ${{ inputs.commit_sha }}
+          SITE_PATH: ${{ steps.target.outputs.site_path }}
+        run: |
+          set -euo pipefail
+          git checkout "$TARGET" -- "$SITE_PATH"
+          git config user.name "GitCore Rollback"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A -- "$SITE_PATH"
+          if git diff --cached --quiet; then
+            echo "The selected version already matches the published site."
+            exit 0
+          fi
+          git commit -m "Rollback GitCore website: $SITE_PATH to $TARGET"
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "Rollback committed. The normal Pages deployment workflow will deploy it."
+              exit 0
+            fi
+            git fetch origin main:refs/remotes/origin/main
+            if ! git rebase origin/main; then
+              git rebase --abort || true
+              echo "Rollback conflicted with a concurrent update; no force push was attempted."
+              exit 1
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Could not push rollback after five attempts."
+          exit 1
