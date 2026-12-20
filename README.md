@@ -24,4 +24,4 @@ In repository Settings → Pages, use **GitHub Actions** as the build and deploy
 
 This repository does not contain GitCore credentials, private storage, user registry data, or application code. Published website files are public and may contain arbitrary user JavaScript. The deployment workflow has read-only access to this repository's contents and Pages deployment permissions; it has no access to GitCore or Github-Storage.
 
-GitHub Pages project sites share the `niklas-h1y.github.io` browser origin. Different URL paths are not a browser security boundary.
+Only GitCore repositories marked public are eligible for publishing. GitCore performs best-effort checks for common secret filenames, common token/private-key patterns in text files, and symlink entries before copying; these checks cannot guarantee that content is safe or secret-free. GitHub Pages project sites share the `niklas-h1y.github.io` browser origin. Different URL paths are not a browser security boundary. Configure a separate custom hostname for this Pages project before hosting untrusted JavaScript, and do not store secrets in published site code.
